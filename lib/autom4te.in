@@ -103,6 +103,7 @@ args: --preselect AC_PROG_LIBTOOL
 args: --preselect AM_PROG_LIBTOOL
 args: --preselect LT_INIT
 args: --preselect LT_CONFIG_LTDL_DIR
+args: --preselect LTDL_INIT
 args: --preselect AC_LIB_LINKFLAGS
 args: --preselect AC_LIB_HAVE_LINKFLAGS
 args: --preselect AC_LIB_LINKFLAGS_FROM_LIBS

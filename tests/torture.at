@@ -2079,6 +2079,63 @@ AT_CHECK_CONFIGURE
 
 AT_CLEANUP
 
+
+AT_SETUP([Package using libltdl as a subpackage])
+AT_KEYWORDS([autoreconf libtool])
+
+AT_REQUIRE_AUTOMAKE
+AT_REQUIRE_ACLOCAL
+AT_REQUIRE_LIBTOOL
+
+# By default, LTDL_INIT has libtoolize install libltdl as a subpackage,
+# and adds it to AC_CONFIG_SUBDIRS.  autoreconf should process it after
+# libtoolize has installed it, without running libtoolize again in it.
+# The subpackage 'sub' uses Libtool but not libltdl, so libtoolize must
+# not install libltdl there.
+AT_DATA([configure.ac],
+[[AC_INIT(GNU foo, 1.0)
+AC_CONFIG_MACRO_DIRS([m4])
+AM_INIT_AUTOMAKE
+LT_CONFIG_LTDL_DIR([libltdl])
+LT_INIT
+LTDL_INIT
+AC_CONFIG_SUBDIRS([sub])
+AC_CONFIG_FILES([Makefile])
+AC_OUTPUT
+]])
+
+AT_DATA([Makefile.am],
+[[AUTOMAKE_OPTIONS = foreign
+ACLOCAL_AMFLAGS = -I m4
+]])
+
+mkdir sub
+AT_DATA([sub/configure.ac],
+[[AC_INIT(GNU foo-sub, 1.0)
+AC_CONFIG_MACRO_DIRS([m4])
+LT_INIT
+AC_OUTPUT
+]])
+
+# See "Package requiring libtool" above.
+mkdir m4 sub/m4
+$LIBTOOLIZE -n -v -i 2> /dev/null |
+  sed -e '/ \(ln -s\|cp\) /!d; / m4$/!d; s/ m4$//; s/^.* \(ln -s\|cp\) //' |
+  while read f; do cp "$f" m4; cp "$f" sub/m4; done
+
+AT_CHECK([autoreconf -Wall -v -i], 0, [ignore], [stderr])
+AT_CHECK([[grep 'Autoconf ]]AT_PACKAGE_VERSION[[ for libltdl' libltdl/configure]],
+	 0, [ignore])
+AT_CHECK([grep 'not running libtoolize: .* installed libltdl here' stderr],
+	 0, [ignore])
+AT_CHECK([test -d sub/libltdl], 1)
+
+AT_CHECK_CONFIGURE
+
+AT_CHECK([autoreconf -Wall -v -f -i], 0, [ignore], [ignore])
+
+AT_CLEANUP
+
 ## -------------------- ##
 ## Running autopoint.   ##
 ## -------------------- ##

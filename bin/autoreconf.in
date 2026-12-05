@@ -500,11 +500,12 @@ sub make_executable
 ## Per-directory operations.  ##
 ## -------------------------- ##
 
-# &autoreconf_current_directory
-# -----------------------------
-sub autoreconf_current_directory ($)
+# &autoreconf_current_directory ($DIRECTORY, $LTDL_INSTALLED)
+# -----------------------------------------------------------
+# See &autoreconf.
+sub autoreconf_current_directory ($$)
 {
-  my ($directory) = @_;
+  my ($directory, $ltdl_installed) = @_;
   my $configure_ac = find_configure_ac;
 
   # ---------------------- #
@@ -734,6 +735,8 @@ sub autoreconf_current_directory ($)
   my $uses_intltool;
   my $uses_gtkdoc;
   my $uses_libltdl;
+  my $uses_ltdl_init;
+  my $ltdl_dir;
   my $uses_automake;
   my @subdir;
   my @header_templates;
@@ -758,6 +761,7 @@ sub autoreconf_current_directory ($)
                'AM_PROG_LIBTOOL',
                'LT_INIT',
                'LT_CONFIG_LTDL_DIR',
+               'LTDL_INIT',
                'AC_LIB_LINKFLAGS',
                'AC_LIB_HAVE_LINKFLAGS',
                'AC_LIB_LINKFLAGS_FROM_LIBS',
@@ -798,6 +802,9 @@ sub autoreconf_current_directory ($)
                                        || $macro eq "AM_PROG_LIBTOOL"
                                        || $macro eq "LT_INIT";
       $uses_libltdl = 1             if $macro eq "LT_CONFIG_LTDL_DIR";
+      $ltdl_dir = $args[0] || ''    if $macro eq "LT_CONFIG_LTDL_DIR"
+                                       && !defined $ltdl_dir;
+      $uses_ltdl_init = 1           if $macro eq "LTDL_INIT";
       $uses_automake = 1            if $macro eq "AM_INIT_AUTOMAKE";
       $uses_intltool = 1            if $macro eq "IT_PROG_INTLTOOL";
       $uses_gtkdoc = 1              if $macro eq "GTK_DOC_CHECK";
@@ -808,20 +815,6 @@ sub autoreconf_current_directory ($)
                                        && $recursive;
     }
   $traces->close;
-
-  # The subdirs are *optional*, they may not exist.
-  foreach (@subdir)
-    {
-      if (-d)
-	{
-	  verb "$configure_ac: adding subdirectory $_ to autoreconf";
-	  autoreconf ($_);
-	}
-      else
-	{
-	  verb "$configure_ac: subdirectory $_ not present";
-	}
-    }
 
   # Gettext consistency checks.
   # Some projects intentionally don't call AM_GNU_GETTEXT_(REQUIRE_)VERSION
@@ -860,19 +853,43 @@ sub autoreconf_current_directory ($)
   # Running libtoolize.  #
   # -------------------- #
 
+  # The directory in which libtoolize installed libltdl, if it did.
+  my $installed_ltdl_dir;
+
   if (!$uses_libtool)
     {
       verb "$configure_ac: not using Libtool";
     }
+  elsif ($ltdl_installed)
+    {
+      # Running libtoolize here again would be redundant, and without
+      # --force it would fail, because the files it wants to install
+      # are already there.
+      verb "$configure_ac: not running libtoolize: libtoolize in the"
+	   . " parent directory installed libltdl here";
+    }
   elsif (may_run_cmd ("libtoolize", $configure_ac))
     {
+      # Don't add --ltdl to $C{libtoolize} itself: it would leak into
+      # the processing of other directories.
+      my $libtoolize = $C{libtoolize};
       if ($uses_libltdl)
 	{
-	  $C{libtoolize} .= " --ltdl";
+	  $libtoolize .= " --ltdl";
 	}
       xsystem_hint ("libtoolize is needed because this package uses Libtool",
-		    $C{libtoolize});
+		    $libtoolize);
       $rerun_aclocal = 1;
+
+      # libtoolize installs libltdl if it is given --ltdl or if LTDL_INIT
+      # is used: in the directory given to LT_CONFIG_LTDL_DIR, without
+      # trailing slashes, or else in 'libltdl'.
+      if ($uses_libltdl || $uses_ltdl_init)
+	{
+	  $installed_ltdl_dir = defined $ltdl_dir ? $ltdl_dir : '';
+	  $installed_ltdl_dir =~ s|/+$||;
+	  $installed_ltdl_dir = 'libltdl' if $installed_ltdl_dir eq '';
+	}
     }
 
 
@@ -967,6 +984,30 @@ sub autoreconf_current_directory ($)
   # In this case, we need to rerun 'aclocal', in order to pass it the
   # options "-I m4" this time.
   $rerun_aclocal = 1 if $invoked_autopoint && !@macro_dirs;
+
+
+  # --------------------------- #
+  # Processing subdirectories.  #
+  # --------------------------- #
+
+  # The subdirs are *optional*, they may not exist.  Process them only
+  # after running the tools that might populate them (libtoolize
+  # installs libltdl as a subpackage if LTDL_INIT is used in its
+  # default 'subproject' mode), but still before regenerating the
+  # files in this directory.
+  foreach (@subdir)
+    {
+      if (-d)
+	{
+	  verb "$configure_ac: adding subdirectory $_ to autoreconf";
+	  autoreconf ($_, defined $installed_ltdl_dir
+			  && $_ eq $installed_ltdl_dir);
+	}
+      else
+	{
+	  verb "$configure_ac: subdirectory $_ not present";
+	}
+    }
 
 
   # ------------------- #
@@ -1149,12 +1190,13 @@ sub autoreconf_current_directory ($)
 }
 
 
-# &autoreconf ($DIRECTORY)
-# ------------------------
-# Reconf the $DIRECTORY.
-sub autoreconf ($)
+# &autoreconf ($DIRECTORY, [$LTDL_INSTALLED])
+# -------------------------------------------
+# Reconf the $DIRECTORY.  $LTDL_INSTALLED is true if libtoolize, run
+# in the parent directory, has just installed libltdl in $DIRECTORY.
+sub autoreconf ($;$)
 {
-  my ($directory) = @_;
+  my ($directory, $ltdl_installed) = @_;
   my $cwd = cwd;
 
   # The format for this message is not free: taken from Emacs, itself
@@ -1163,7 +1205,7 @@ sub autoreconf ($)
   chdir $directory
     or error "cannot chdir to $directory: $!";
 
-  autoreconf_current_directory ($directory);
+  autoreconf_current_directory ($directory, $ltdl_installed);
 
   # The format is not free: taken from Emacs, itself using GNU Make's
   # format.
