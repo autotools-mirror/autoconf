@@ -34,6 +34,8 @@ GNU Autoconf NEWS - User visible changes.
   Similarly, arguments like CFLAGS="-Oi-" are no longer needed when
   configuring with MSVC with enabled optimizations.
 
+*** AC_MSG_ERROR no longer exits with status 0 on OpenBSD.
+
 *** AC_PROG_CC no longer overrides C language version in CC or CFLAGS
 
   For example, if you configure with CC='gcc -std=gnu11' or with
