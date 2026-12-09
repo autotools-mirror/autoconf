@@ -34,6 +34,11 @@ GNU Autoconf NEWS - User visible changes.
   Similarly, arguments like CFLAGS="-Oi-" are no longer needed when
   configuring with MSVC with enabled optimizations.
 
+*** AC_PROG_CC no longer overrides C language version in CC or CFLAGS
+
+  For example, if you configure with CC='gcc -std=gnu11' or with
+  CFLAGS='-std=gnu11', 'configure' no longer appends ' -std=gnu23' to CC.
+
 * Noteworthy changes in release 2.73 (2026-03-20) [release]
 
 ** New features
